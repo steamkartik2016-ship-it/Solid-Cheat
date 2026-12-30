@@ -49,7 +49,6 @@ QFrame#panel {
 }
 
 QLabel { color: #f1f2fa; }
-
 QLabel#muted { color: #929bb5; }
 
 QLabel#brand {
@@ -294,7 +293,8 @@ class MainWindow(QMainWindow):
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side.addWidget(version)
 
-        outer.addWidget(side)
+        # FIX: Add the sidebar widget, not its layout.
+        outer.addWidget(sidebar)
 
         self.pages = QStackedWidget()
         outer.addWidget(self.pages, 1)
@@ -670,7 +670,6 @@ class MainWindow(QMainWindow):
         al = QVBoxLayout(appearance)
 
         al.addWidget(QLabel("APPEARANCE"))
-
         al.addWidget(QLabel("Accent preset"))
 
         self.accent = QComboBox()
