@@ -1,17 +1,164 @@
 
 import sys
-from PySide6.QtCore import Qt, QTimer, QThread, Signal, QUrl, QPropertyAnimation
-from PySide6.QtGui import QPixmap
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
+import json
+import urllib.request
+
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QPropertyAnimation, QEasingCurve
+from PySide6.QtGui import QPixmap, QColor
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QFrame, QLabel,
-    QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QStackedWidget, QLineEdit, QScrollArea, QProgressBar,
-    QSlider, QCheckBox, QComboBox, QGraphicsOpacityEffect
+    QApplication, QMainWindow, QWidget, QFrame, QLabel, QPushButton,
+    QLineEdit, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea,
+    QStackedWidget, QProgressBar, QSizePolicy, QGraphicsOpacityEffect
 )
 
-APP_NAME = "NOVA"
-CATALOG_URL = "https://fortnite-api.com/v2/cosmetics/br?language=en"
+
+API_URL = "https://fortnite-api.com/v2/cosmetics/br?language=en"
+
+
+STYLE = """
+* {
+    font-family: "Segoe UI";
+}
+QMainWindow, QWidget#root {
+    background: #090b10;
+    color: #f1f3f8;
+}
+QFrame#sidebar {
+    background: #10141d;
+    border-right: 1px solid #202735;
+}
+QLabel#logo {
+    color: #a78bfa;
+    font-size: 25px;
+    font-weight: 900;
+    letter-spacing: 5px;
+}
+QLabel#smallLogo {
+    color: #68758b;
+    font-size: 9px;
+    letter-spacing: 3px;
+}
+QPushButton#nav {
+    background: transparent;
+    color: #929db0;
+    border: 0;
+    border-radius: 12px;
+    padding: 15px;
+    text-align: left;
+    font-size: 14px;
+}
+QPushButton#nav:hover {
+    background: #1a2230;
+    color: white;
+}
+QPushButton#nav:checked {
+    background: #222b3b;
+    color: #c4a7ff;
+    border-left: 3px solid #a78bfa;
+}
+QLabel#pageTitle {
+    font-size: 25px;
+    font-weight: 800;
+    color: #f6f7fb;
+}
+QLabel#subTitle {
+    color: #78869c;
+    font-size: 12px;
+}
+QLineEdit {
+    background: #121824;
+    color: white;
+    border: 1px solid #293447;
+    border-radius: 10px;
+    padding: 12px 15px;
+    selection-background-color: #8055d8;
+}
+QLineEdit:focus {
+    border: 1px solid #9b78ee;
+}
+QFrame#card {
+    background: #121722;
+    border: 1px solid #202a39;
+    border-radius: 12px;
+}
+QFrame#card:hover {
+    background: #1b2231;
+    border: 1px solid #9870ed;
+}
+QFrame#card[selected="true"] {
+    background: #211b35;
+    border: 2px solid #a47af5;
+}
+QLabel#skinName {
+    color: #f0f2f7;
+    font-size: 12px;
+    font-weight: 700;
+}
+QLabel#rarity {
+    color: #8491a6;
+    font-size: 9px;
+    letter-spacing: 1px;
+}
+QFrame#details {
+    background: #10151f;
+    border: 1px solid #242e3e;
+    border-radius: 15px;
+}
+QLabel#detailName {
+    font-size: 23px;
+    font-weight: 800;
+}
+QPushButton#primary {
+    background: #8055d8;
+    color: white;
+    border: 1px solid #a888f4;
+    border-radius: 9px;
+    padding: 12px 18px;
+    font-weight: 700;
+}
+QPushButton#primary:hover {
+    background: #956be9;
+}
+QPushButton#secondary {
+    background: #1c2635;
+    color: #e2e8f0;
+    border: 1px solid #344157;
+    border-radius: 9px;
+    padding: 11px 18px;
+}
+QPushButton#secondary:hover {
+    background: #29364a;
+}
+QProgressBar {
+    background: #202838;
+    border: 0;
+    border-radius: 5px;
+    height: 8px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    background: #9b73ee;
+    border-radius: 5px;
+}
+QScrollArea {
+    border: 0;
+    background: transparent;
+}
+QScrollBar:vertical {
+    background: #0d1119;
+    width: 9px;
+    margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: #354158;
+    border-radius: 4px;
+    min-height: 30px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #8060c4;
+}
+"""
 
 
 class CatalogWorker(QThread):
@@ -20,966 +167,617 @@ class CatalogWorker(QThread):
 
     def run(self):
         try:
-            import json
-            from urllib.request import Request, urlopen
-
-            request = Request(
-                CATALOG_URL,
-                headers={"User-Agent": "NOVA-Visual-Catalog/1.0"}
+            request = urllib.request.Request(
+                API_URL,
+                headers={"User-Agent": "NOVA-Cosmetics-Viewer/1.0"}
             )
-
-            with urlopen(request, timeout=25) as response:
+            with urllib.request.urlopen(request, timeout=30) as response:
                 payload = json.loads(response.read().decode("utf-8"))
 
-            items = payload.get("data", [])
             outfits = []
-
-            for item in items:
-                item_type = (item.get("type") or {}).get("value", "")
-                name = item.get("name") or ""
-
-                if item_type.lower() != "outfit" or not name:
+            for item in payload.get("data", []):
+                item_type = item.get("type", {})
+                if item_type.get("value") != "outfit":
                     continue
 
-                rarity = (item.get("rarity") or {}).get("value", "Unknown")
-                images = item.get("images") or {}
-                icon = images.get("icon") or images.get("smallIcon") or ""
+                images = item.get("images", {})
+                icon_url = images.get("icon") or images.get("smallIcon")
 
                 outfits.append({
-                    "name": name,
-                    "rarity": rarity,
-                    "icon": icon
+                    "name": item.get("name", "Unknown Outfit"),
+                    "rarity": item.get("rarity", {}).get("value", "Unknown"),
+                    "image": icon_url or "",
                 })
 
-            outfits.sort(key=lambda x: x["name"].casefold())
+            outfits.sort(key=lambda item: item["name"].lower())
             self.loaded.emit(outfits)
 
-        except Exception as exc:
-            self.failed.emit(str(exc))
-
-
-STYLE = """
-QMainWindow, QWidget#root {
-    background: #0b0d15;
-    color: #f4f4fb;
-    font-family: 'Segoe UI';
-}
-
-QFrame#sidebar {
-    background: #101320;
-    border: 1px solid #20263a;
-    border-radius: 18px;
-}
-
-QFrame#panel {
-    background: #121726;
-    border: 1px solid #252d44;
-    border-radius: 16px;
-}
-
-QLabel { color: #f1f2fa; }
-
-QLabel#muted { color: #929bb5; }
-
-QLabel#brand {
-    font-size: 23px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    color: #c4a7ff;
-}
-
-QLabel#section {
-    font-size: 22px;
-    font-weight: 750;
-}
-
-QPushButton {
-    background: #1b2235;
-    color: #e9e7f5;
-    border: 1px solid #303a56;
-    border-radius: 10px;
-    padding: 10px 14px;
-    font-weight: 600;
-}
-
-QPushButton:hover {
-    background: #292443;
-    border-color: #9771e8;
-}
-
-QPushButton:checked {
-    background: #6e4bc4;
-    border-color: #a88aff;
-    color: white;
-}
-
-QPushButton#primary {
-    background: #8057dc;
-    border: 1px solid #a98bff;
-    color: white;
-    padding: 12px 18px;
-}
-
-QPushButton#primary:hover {
-    background: #966ff0;
-}
-
-QLineEdit, QComboBox {
-    background: #0d1220;
-    color: white;
-    border: 1px solid #303a56;
-    border-radius: 9px;
-    padding: 9px;
-}
-
-QCheckBox {
-    spacing: 10px;
-    color: #e8e9f4;
-    padding: 7px;
-}
-
-QCheckBox::indicator {
-    width: 18px;
-    height: 18px;
-}
-
-QProgressBar {
-    background: #090d18;
-    border: 1px solid #303a56;
-    border-radius: 8px;
-    text-align: center;
-    color: white;
-    height: 16px;
-}
-
-QProgressBar::chunk {
-    background: #9870ef;
-    border-radius: 7px;
-}
-
-QSlider::groove:horizontal {
-    height: 6px;
-    background: #30364b;
-    border-radius: 3px;
-}
-
-QSlider::handle:horizontal {
-    background: #b99aff;
-    width: 16px;
-    margin: -6px 0;
-    border-radius: 8px;
-}
-
-QScrollArea {
-    border: none;
-    background: transparent;
-}
-"""
+        except Exception as error:
+            self.failed.emit(str(error))
 
 
 class SkinCard(QFrame):
+    clicked = Signal(dict)
 
-    def __init__(self, name, rarity, icon_url, clicked):
-        super().__init__()
-
-        self.setObjectName("panel")
+    def __init__(self, skin, parent=None):
+        super().__init__(parent)
+        self.skin = skin
+        self.setObjectName("card")
+        self.setProperty("selected", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        self.name = name
-        self.icon_url = icon_url
-        self.clicked = clicked
-        self.icon_loaded = False
-
-        self.setMinimumSize(145, 165)
+        self.setFixedSize(145, 177)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(8, 8, 8, 9)
         layout.setSpacing(5)
 
-        self.art = QLabel("NOVA")
-        self.art.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.art.setMinimumHeight(105)
-        self.art.setStyleSheet(
-            "font-size:22px; font-weight:800; color:#bda4ff; "
-            "background:#26213e; border-radius:12px; padding:8px;"
+        self.image_label = QLabel("Loading")
+        self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_label.setFixedSize(127, 119)
+        self.image_label.setStyleSheet(
+            "background:#1c2331;border-radius:8px;color:#6f7d92;"
         )
+        self.image_label.setScaledContents(False)
+        layout.addWidget(self.image_label, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        self.art.setScaledContents(False)
+        name = QLabel(skin["name"])
+        name.setObjectName("skinName")
+        name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        name.setWordWrap(True)
+        name.setMaximumHeight(29)
+        layout.addWidget(name)
 
-        title = QLabel(name)
-        title.setStyleSheet("font-weight:700;")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setWordWrap(True)
+        rarity = QLabel(skin["rarity"].upper())
+        rarity.setObjectName("rarity")
+        rarity.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(rarity)
 
-        tag = QLabel(str(rarity).upper())
-        tag.setObjectName("muted")
-        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tag.setStyleSheet("font-size:9px; letter-spacing:1px;")
+    def set_image(self, pixmap):
+        if pixmap.isNull():
+            self.image_label.setText("No image")
+            return
 
-        layout.addWidget(self.art, 1)
-        layout.addWidget(title)
-        layout.addWidget(tag)
-
-    def set_icon(self, data):
-        pixmap = QPixmap()
-
-        if pixmap.loadFromData(data):
-            self.art.setText("")
-            self.art.setPixmap(
-                pixmap.scaled(
-                    125, 105,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation
-                )
-            )
-
-        self.icon_loaded = True
+        scaled = pixmap.scaled(
+            127, 119,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+        self.image_label.setPixmap(scaled)
 
     def set_selected(self, selected):
-        if selected:
-            self.setStyleSheet(
-                "QFrame#panel { border: 2px solid #a98bff; "
-                "background:#201b35; border-radius:16px; }"
-            )
-        else:
-            self.setStyleSheet("")
+        self.setProperty("selected", selected)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked(self.name)
-
-
-class FeatureTile(QFrame):
-
-    def __init__(self, title, subtitle, parent=None):
-        super().__init__(parent)
-
-        self.setObjectName("panel")
-
-        row = QHBoxLayout(self)
-        row.setContentsMargins(14, 12, 14, 12)
-
-        info = QVBoxLayout()
-
-        title_label = QLabel(title)
-        title_label.setStyleSheet(
-            "font-weight:700; font-size:14px;"
-        )
-
-        subtitle_label = QLabel(subtitle)
-        subtitle_label.setObjectName("muted")
-        subtitle_label.setStyleSheet("font-size:11px;")
-
-        info.addWidget(title_label)
-        info.addWidget(subtitle_label)
-
-        row.addLayout(info, 1)
-
-        self.toggle = QCheckBox()
-        row.addWidget(self.toggle)
+            self.clicked.emit(self.skin)
+        super().mousePressEvent(event)
 
 
 class MainWindow(QMainWindow):
-
     def __init__(self):
         super().__init__()
-
         self.setWindowTitle("NOVA")
-        self.resize(1050, 720)
-        self.setMinimumSize(850, 600)
-
-        self.selected_skin = "Peely"
-        self.swap_skin = "Midas"
-        self.progress_value = 0
-        self.drag_pos = None
+        self.resize(1450, 900)
+        self.setMinimumSize(1050, 650)
 
         self.catalog = []
-        self.skin_cards = []
-        self.icon_replies = {}
+        self.filtered = []
+        self.cards = []
+        self.selected_skin = None
+        self.image_cache = {}
+        self.image_replies = {}
+        self.batch_size = 80
+        self.shown_count = 0
+        self.progress_value = 0
 
         self.network = QNetworkAccessManager(self)
+        self.worker = None
 
+        self.build_ui()
+        self.load_catalog()
+
+    def build_ui(self):
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
 
         outer = QHBoxLayout(root)
-        outer.setContentsMargins(18, 18, 18, 18)
-        outer.setSpacing(16)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
+        # LEFT SIDEBAR
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(190)
+        sidebar.setFixedWidth(83)
 
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(14, 20, 14, 16)
-        side.setSpacing(12)
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(10, 22, 10, 18)
+        side_layout.setSpacing(12)
 
-        brand = QLabel("NOVA")
-        brand.setObjectName("brand")
-        brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        side.addWidget(brand)
+        logo = QLabel("N")
+        logo.setObjectName("logo")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        side_layout.addWidget(logo)
 
-        sub = QLabel("GAMING CONTROL")
-        sub.setObjectName("muted")
-        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub.setStyleSheet("font-size:9px; letter-spacing:2px;")
-        side.addWidget(sub)
-
-        side.addSpacing(18)
+        side_layout.addSpacing(22)
 
         self.nav_buttons = []
+        nav_items = [
+            ("▦", "Locker", 0),
+            ("✦", "Modifications", 1),
+            ("⚙", "Settings", 2),
+        ]
 
-        for label, page in [
-            ("◈  Skin Studio", 0),
-            ("⌁  Features", 1),
-            ("⚙  Settings", 2)
-        ]:
-            button = QPushButton(label)
+        for symbol, tooltip, index in nav_items:
+            button = QPushButton(symbol)
+            button.setObjectName("nav")
             button.setCheckable(True)
-            button.setMinimumHeight(44)
-
+            button.setFixedSize(58, 54)
+            button.setToolTip(tooltip)
             button.clicked.connect(
-                lambda checked=False, p=page: self.show_page(p)
+                lambda checked=False, page=index: self.switch_page(page)
             )
-
-            side.addWidget(button)
+            side_layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignCenter)
             self.nav_buttons.append(button)
 
-        side.addStretch()
+        self.nav_buttons[0].setChecked(True)
+        side_layout.addStretch()
 
-        status = QLabel("●  SESSION READY")
-        status.setStyleSheet(
-            "color:#8bd8b0; font-size:10px; letter-spacing:1px;"
-        )
-        side.addWidget(status)
-
-        version = QLabel("NOVA  •  BUILD 1.0")
-        version.setObjectName("muted")
-        version.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        side.addWidget(version)
+        status = QLabel("●")
+        status.setStyleSheet("color:#55d6a0;font-size:16px;")
+        status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        side_layout.addWidget(status)
 
         outer.addWidget(sidebar)
 
+        # MAIN PAGE STACK
         self.pages = QStackedWidget()
         outer.addWidget(self.pages, 1)
 
-        self.pages.addWidget(self.make_skins_page())
-        self.pages.addWidget(self.make_features_page())
-        self.pages.addWidget(self.make_settings_page())
+        self.build_locker_page()
+        self.build_modifications_page()
+        self.build_settings_page()
 
-        self.show_page(0)
-
-    def panel(self):
-        frame = QFrame()
-        frame.setObjectName("panel")
-        return frame
-
-    def heading(self, title, subtitle):
-        box = QVBoxLayout()
-
-        title_label = QLabel(title)
-        title_label.setObjectName("section")
-
-        subtitle_label = QLabel(subtitle)
-        subtitle_label.setObjectName("muted")
-
-        box.addWidget(title_label)
-        box.addWidget(subtitle_label)
-
-        return box
-
-    # SKIN STUDIO
-
-    def make_skins_page(self):
-
+    def build_locker_page(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setSpacing(14)
+        main = QVBoxLayout(page)
+        main.setContentsMargins(25, 22, 25, 20)
+        main.setSpacing(16)
 
-        top = QHBoxLayout()
+        # HEADER
+        header = QHBoxLayout()
 
-        top.addLayout(
-            self.heading(
-                "Skin Studio",
-                "Browse cosmetics and create a swap preview."
-            )
-        )
+        title_area = QVBoxLayout()
+        title = QLabel("OUTFIT LOCKER")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel("Browse your cosmetic collection")
+        subtitle.setObjectName("subTitle")
+        title_area.addWidget(title)
+        title_area.addWidget(subtitle)
 
-        top.addStretch()
+        header.addLayout(title_area)
+        header.addStretch()
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search skins...")
-        self.search.setFixedWidth(220)
-        self.search.textChanged.connect(self.populate_skins)
+        self.search.setPlaceholderText("⌕   Search outfits...")
+        self.search.setFixedWidth(270)
+        self.search.textChanged.connect(self.search_outfits)
+        header.addWidget(self.search)
 
-        top.addWidget(self.search)
-        layout.addLayout(top)
+        main.addLayout(header)
 
-        swap = self.panel()
-        sl = QHBoxLayout(swap)
-        sl.setContentsMargins(18, 14, 18, 14)
+        self.catalog_status = QLabel("Connecting to cosmetic catalog...")
+        self.catalog_status.setObjectName("subTitle")
+        main.addWidget(self.catalog_status)
 
-        left = QVBoxLayout()
+        # CONTENT: GRID + DETAILS PANEL
+        content = QHBoxLayout()
+        content.setSpacing(17)
 
-        title = QLabel("SWAP PREVIEW")
-        title.setStyleSheet(
-            "font-size:10px; color:#a99acb; letter-spacing:2px;"
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
 
-        self.swap_label = QLabel("Peely  →  Midas")
-        self.swap_label.setStyleSheet(
-            "font-size:19px; font-weight:750;"
+        self.grid_host = QWidget()
+        self.grid_layout = QGridLayout(self.grid_host)
+        self.grid_layout.setContentsMargins(3, 3, 8, 3)
+        self.grid_layout.setSpacing(12)
+        self.grid_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        self.scroll.setWidget(self.grid_host)
+        self.scroll.verticalScrollBar().valueChanged.connect(self.check_load_more)
+        content.addWidget(self.scroll, 1)
+
+        # RIGHT DETAILS PANEL
+        details = QFrame()
+        details.setObjectName("details")
+        details.setFixedWidth(260)
+
+        detail_layout = QVBoxLayout(details)
+        detail_layout.setContentsMargins(16, 18, 16, 18)
+        detail_layout.setSpacing(12)
+
+        section = QLabel("SELECTED OUTFIT")
+        section.setStyleSheet(
+            "color:#9b85c7;font-size:10px;letter-spacing:2px;"
         )
+        detail_layout.addWidget(section)
 
-        self.swap_hint = QLabel(
-            "Choose a cosmetic to update the preview."
+        self.preview_image = QLabel("NOVA")
+        self.preview_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_image.setFixedHeight(220)
+        self.preview_image.setStyleSheet(
+            "background:#171e2b;border:1px solid #293448;"
+            "border-radius:12px;color:#9b85c7;font-size:30px;"
+            "font-weight:900;"
         )
-        self.swap_hint.setObjectName("muted")
+        detail_layout.addWidget(self.preview_image)
 
-        left.addWidget(title)
-        left.addWidget(self.swap_label)
-        left.addWidget(self.swap_hint)
+        self.detail_name = QLabel("Choose an outfit")
+        self.detail_name.setObjectName("detailName")
+        self.detail_name.setWordWrap(True)
+        detail_layout.addWidget(self.detail_name)
 
-        sl.addLayout(left, 1)
+        self.detail_rarity = QLabel("SELECT A CARD TO PREVIEW")
+        self.detail_rarity.setObjectName("subTitle")
+        detail_layout.addWidget(self.detail_rarity)
 
-        self.swap_button = QPushButton("Swap")
-        self.swap_button.clicked.connect(self.apply_swap_preview)
-        sl.addWidget(self.swap_button)
+        detail_layout.addSpacing(8)
+
+        self.swap_button = QPushButton("⇄   Swap Preview")
+        self.swap_button.setObjectName("secondary")
+        self.swap_button.clicked.connect(self.swap_preview)
+        detail_layout.addWidget(self.swap_button)
 
         self.done_button = QPushButton("Done  →")
         self.done_button.setObjectName("primary")
-        self.done_button.clicked.connect(self.start_progress)
-        sl.addWidget(self.done_button)
-
-        layout.addWidget(swap)
-
-        self.progress_panel = self.panel()
-        pl = QVBoxLayout(self.progress_panel)
-
-        row = QHBoxLayout()
-
-        self.progress_title = QLabel("Preparing preview")
-        self.progress_title.setObjectName("muted")
-
-        self.progress_num = QLabel("0%")
-
-        row.addWidget(self.progress_title)
-        row.addStretch()
-        row.addWidget(self.progress_num)
-
-        pl.addLayout(row)
+        self.done_button.clicked.connect(self.start_fake_progress)
+        detail_layout.addWidget(self.done_button)
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
-        pl.addWidget(self.progress)
-
-        self.progress_panel.hide()
-        layout.addWidget(self.progress_panel)
-
-        self.skin_scroll = QScrollArea()
-        self.skin_scroll.setWidgetResizable(True)
-
-        self.skin_content = QWidget()
-        self.skin_grid = QGridLayout(self.skin_content)
-        self.skin_grid.setSpacing(12)
-
-        self.skin_scroll.setWidget(self.skin_content)
-        layout.addWidget(self.skin_scroll, 1)
-
-        self.skin_scroll.verticalScrollBar().valueChanged.connect(
-            self.load_visible_icons
-        )
-
-        self.catalog_status = QLabel("Loading outfit catalog...")
-        self.catalog_status.setObjectName("muted")
-        layout.insertWidget(1, self.catalog_status)
-
-        self.load_catalog()
-
-        return page
-
-    def load_catalog(self):
-        self.catalog_status.setText(
-            "Downloading the latest outfit list..."
-        )
-
-        self.catalog_worker = CatalogWorker(self)
-        self.catalog_worker.loaded.connect(self.catalog_loaded)
-        self.catalog_worker.failed.connect(self.catalog_failed)
-        self.catalog_worker.start()
-
-    def catalog_loaded(self, outfits):
-        self.catalog = outfits
-
-        self.catalog_status.setText(
-            f"Loaded {len(outfits):,} outfits • icons load as you scroll"
-        )
-
-        self.populate_skins()
-
-    def catalog_failed(self, error):
-        self.catalog_status.setText(
-            "Could not load online catalog. Check your internet and press Reload."
-        )
-
-        if hasattr(self, "reload_button"):
-            self.reload_button.deleteLater()
-
-        self.reload_button = QPushButton("Reload catalog")
-        self.reload_button.clicked.connect(self.load_catalog)
-
-        self.catalog_status.parentWidget().layout().insertWidget(
-            2, self.reload_button
-        )
-
-    def populate_skins(self):
-
-        while self.skin_grid.count():
-            item = self.skin_grid.takeAt(0)
-
-            if item.widget():
-                item.widget().deleteLater()
-
-        self.skin_cards = []
-
-        query = self.search.text().strip().casefold()
-
-        visible = [
-            item for item in self.catalog
-            if query in item["name"].casefold()
-        ]
-
-        for i, item in enumerate(visible):
-
-            card = SkinCard(
-                item["name"],
-                item["rarity"],
-                item["icon"],
-                self.choose_skin
-            )
-
-            card.set_selected(item["name"] == self.swap_skin)
-
-            self.skin_grid.addWidget(card, i // 4, i % 4)
-            self.skin_cards.append(card)
-
-        self.skin_grid.setRowStretch(
-            (len(visible) + 3) // 4, 1
-        )
-
-        self.catalog_status.setText(
-            f"Showing {len(visible):,} of {len(self.catalog):,} outfits "
-            "• click a card to select"
-        )
-
-        self.load_visible_icons()
-
-    def load_visible_icons(self, *_):
-
-        if not self.skin_cards:
-            return
-
-        bar = self.skin_scroll.verticalScrollBar()
-
-        row_height = 185
-
-        first_row = max(
-            0,
-            bar.value() // row_height - 1
-        )
-
-        visible_rows = max(
-            4,
-            self.skin_scroll.viewport().height() // row_height + 3
-        )
-
-        start = first_row * 4
-        end = min(
-            len(self.skin_cards),
-            (first_row + visible_rows) * 4
-        )
-
-        for card in self.skin_cards[start:end]:
-
-            if card.icon_loaded or not card.icon_url:
-                continue
-
-            card.icon_loaded = True
-
-            request = QNetworkRequest(QUrl(card.icon_url))
-            reply = self.network.get(request)
-
-            self.icon_replies[reply] = card
-
-            reply.finished.connect(
-                lambda r=reply: self.icon_finished(r)
-            )
-
-    def icon_finished(self, reply):
-
-        card = self.icon_replies.pop(reply, None)
-
-        if card is not None:
-            if reply.error() == QNetworkReply.NetworkError.NoError:
-                card.set_icon(bytes(reply.readAll()))
-
-        reply.deleteLater()
-
-    def choose_skin(self, name):
-
-        if name == self.selected_skin:
-            return
-
-        self.swap_skin = name
-
-        for card in self.skin_cards:
-            card.set_selected(card.name == name)
-
-        self.swap_label.setText(
-            f"{self.selected_skin}  →  {self.swap_skin}"
-        )
-
-        self.swap_hint.setText(
-            f"Preview selected: {name}"
-        )
-
-    def apply_swap_preview(self):
-
-        if not self.swap_skin:
-            return
-
-        self.selected_skin = self.swap_skin
-
-        self.swap_label.setText(
-            f"Preview: {self.selected_skin}"
-        )
-
-        self.swap_hint.setText(
-            "Swap preview updated — this is only a visual demo."
-        )
-
-        effect = QGraphicsOpacityEffect(self.swap_label)
-        self.swap_label.setGraphicsEffect(effect)
-
-        animation = QPropertyAnimation(
-            effect, b"opacity", self
-        )
-
-        animation.setDuration(420)
-        animation.setStartValue(0.25)
-        animation.setEndValue(1.0)
-        animation.start()
-
-        self.swap_animation = animation
-
-    def start_progress(self):
-
-        self.done_button.setEnabled(False)
-        self.progress_panel.show()
-
-        self.progress_value = 0
         self.progress.setValue(0)
+        self.progress.hide()
+        detail_layout.addWidget(self.progress)
 
-        self.progress_title.setText(
-            "Preparing visual preview..."
+        self.progress_text = QLabel(
+            "Visual preview only. No game changes."
         )
+        self.progress_text.setObjectName("subTitle")
+        self.progress_text.setWordWrap(True)
+        detail_layout.addWidget(self.progress_text)
 
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.advance_progress)
-        self.timer.start(24)
+        detail_layout.addStretch()
 
-    def advance_progress(self):
+        content.addWidget(details)
+        main.addLayout(content, 1)
 
-        self.progress_value = min(
-            100,
-            self.progress_value + 1
-        )
+        self.pages.addWidget(page)
 
-        self.progress.setValue(self.progress_value)
-
-        self.progress_num.setText(
-            f"{self.progress_value}%"
-        )
-
-        if self.progress_value >= 100:
-
-            self.timer.stop()
-
-            self.progress_title.setText(
-                "Done! Visual demo complete — nothing was changed in Fortnite."
-            )
-
-            self.done_button.setEnabled(True)
-
-    # FEATURES
-
-    def make_features_page(self):
-
+    def build_modifications_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setSpacing(14)
+        layout.setContentsMargins(35, 30, 35, 30)
+        layout.setSpacing(18)
 
-        layout.addLayout(
-            self.heading(
-                "Feature Lab",
-                "Interactive visual demonstration controls."
-            )
+        title = QLabel("MODIFICATIONS")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+
+        subtitle = QLabel(
+            "Visual demo controls — these do not affect Fortnite."
         )
+        subtitle.setObjectName("subTitle")
+        layout.addWidget(subtitle)
 
-        note = self.panel()
-        nl = QVBoxLayout(note)
-
-        label = QLabel("VISUAL SANDBOX")
-        label.setStyleSheet(
-            "color:#c5aaff; font-weight:800; letter-spacing:2px;"
-        )
-
-        description = QLabel(
-            "These switches only change the demo interface. "
-            "They do not control Fortnite gameplay."
-        )
-
-        description.setObjectName("muted")
-        description.setWordWrap(True)
-
-        nl.addWidget(label)
-        nl.addWidget(description)
-
-        layout.addWidget(note)
-
-        grid_widget = QWidget()
-        grid = QGridLayout(grid_widget)
-        grid.setSpacing(12)
-
-        features = [
-            ("Aim Assist Preview", "Reticle animation demo"),
-            ("ESP Overlay Preview", "Sample visual labels"),
-            ("Flight Mode Preview", "Movement indicator demo"),
-            ("Speed Preview", "Visual speed meter"),
-            ("Recoil Control Preview", "Static reticle demo"),
-            ("Radar Preview", "Decorative radar display")
+        options = [
+            ("✦", "Interface effects", "Decorative interface preview"),
+            ("◈", "Card animations", "Preview selection animations"),
+            ("▣", "Locker layout", "Visual gallery layout demo"),
+            ("◉", "Preview lighting", "Decorative preview appearance"),
         ]
 
-        self.feature_toggles = []
+        for symbol, name, description in options:
+            tile = QFrame()
+            tile.setObjectName("details")
+            row = QHBoxLayout(tile)
+            row.setContentsMargins(18, 15, 18, 15)
 
-        for i, (title, subtitle) in enumerate(features):
+            icon = QLabel(symbol)
+            icon.setStyleSheet("font-size:22px;color:#a78bfa;")
+            row.addWidget(icon)
 
-            tile = FeatureTile(title, subtitle)
+            words = QVBoxLayout()
+            heading = QLabel(name)
+            heading.setStyleSheet("font-size:14px;font-weight:700;")
+            desc = QLabel(description)
+            desc.setObjectName("subTitle")
+            words.addWidget(heading)
+            words.addWidget(desc)
+            row.addLayout(words)
+            row.addStretch()
 
-            grid.addWidget(
-                tile,
-                i // 2,
-                i % 2
+            demo = QPushButton("Preview")
+            demo.setObjectName("secondary")
+            demo.clicked.connect(
+                lambda checked=False, text=name:
+                self.progress_text.setText(text + " — visual demo only.")
             )
+            row.addWidget(demo)
 
-            self.feature_toggles.append(tile.toggle)
+            layout.addWidget(tile)
 
-        layout.addWidget(grid_widget)
-
-        meters = self.panel()
-        ml = QVBoxLayout(meters)
-
-        ml.addWidget(QLabel("DEMO TUNING"))
-
-        self.aim_slider = self.add_slider(
-            ml, "Aim animation", 65
-        )
-
-        self.speed_slider = self.add_slider(
-            ml, "Movement indicator", 35
-        )
-
-        layout.addWidget(meters)
         layout.addStretch()
+        self.pages.addWidget(page)
 
-        return page
-
-    def add_slider(self, layout, name, value):
-
-        row = QHBoxLayout()
-
-        label = QLabel(name)
-        label.setObjectName("muted")
-
-        value_label = QLabel(str(value))
-
-        slider = QSlider(Qt.Orientation.Horizontal)
-        slider.setRange(0, 100)
-        slider.setValue(value)
-
-        slider.valueChanged.connect(
-            lambda v: value_label.setText(str(v))
-        )
-
-        row.addWidget(label)
-        row.addStretch()
-        row.addWidget(value_label)
-
-        layout.addLayout(row)
-        layout.addWidget(slider)
-
-        return slider
-
-    # SETTINGS
-
-    def make_settings_page(self):
-
+    def build_settings_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setSpacing(14)
+        layout.setContentsMargins(35, 30, 35, 30)
+        layout.setSpacing(16)
 
-        layout.addLayout(
-            self.heading(
-                "Settings",
-                "Customize the NOVA desktop experience."
-            )
+        title = QLabel("SETTINGS")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+
+        subtitle = QLabel("Customize the NOVA window.")
+        subtitle.setObjectName("subTitle")
+        layout.addWidget(subtitle)
+
+        always_top = QPushButton("Toggle always on top")
+        always_top.setObjectName("secondary")
+        always_top.clicked.connect(self.toggle_always_on_top)
+        layout.addWidget(always_top)
+
+        smaller = QPushButton("Smaller window")
+        smaller.setObjectName("secondary")
+        smaller.clicked.connect(lambda: self.resize(1150, 760))
+        layout.addWidget(smaller)
+
+        larger = QPushButton("Larger window")
+        larger.setObjectName("secondary")
+        larger.clicked.connect(lambda: self.resize(1500, 950))
+        layout.addWidget(larger)
+
+        info = QLabel(
+            "NOVA is a standalone cosmetic gallery and visual simulator.\n"
+            "It does not connect to Fortnite or modify game files."
         )
+        info.setObjectName("subTitle")
+        info.setWordWrap(True)
+        layout.addWidget(info)
 
-        window = self.panel()
-        wl = QVBoxLayout(window)
-
-        wl.addWidget(QLabel("WINDOW"))
-
-        self.topmost = QCheckBox(
-            "Keep window always on top"
-        )
-
-        self.topmost.setChecked(True)
-
-        self.topmost.toggled.connect(
-            self.set_always_on_top
-        )
-
-        wl.addWidget(self.topmost)
-
-        self.opacity_label = QLabel(
-            "Window opacity 100%"
-        )
-
-        self.opacity_label.setObjectName("muted")
-        wl.addWidget(self.opacity_label)
-
-        opacity = QSlider(Qt.Orientation.Horizontal)
-        opacity.setRange(70, 100)
-        opacity.setValue(100)
-
-        opacity.valueChanged.connect(self.set_opacity)
-
-        wl.addWidget(opacity)
-        layout.addWidget(window)
-
-        appearance = self.panel()
-        al = QVBoxLayout(appearance)
-
-        al.addWidget(QLabel("APPEARANCE"))
-        al.addWidget(QLabel("Accent preset"))
-
-        self.accent = QComboBox()
-        self.accent.addItems([
-            "Violet",
-            "Ocean",
-            "Emerald"
-        ])
-
-        al.addWidget(self.accent)
-
-        self.animations = QCheckBox(
-            "Enable interface animations"
-        )
-
-        self.animations.setChecked(True)
-        al.addWidget(self.animations)
-
-        layout.addWidget(appearance)
-
-        about = self.panel()
-        ab = QVBoxLayout(about)
-
-        ab.addWidget(QLabel("ABOUT NOVA"))
-
-        description = QLabel(
-            "NOVA is a standalone visual showcase with a live outfit catalog. "
-            "Selecting, swapping and completing the 1–100% bar are simulated only. "
-            "It does not connect to Fortnite, unlock cosmetics, or modify game files."
-        )
-
-        description.setObjectName("muted")
-        description.setWordWrap(True)
-
-        ab.addWidget(description)
-
-        layout.addWidget(about)
         layout.addStretch()
+        self.pages.addWidget(page)
 
-        return page
-
-    def set_always_on_top(self, enabled):
-
-        self.setWindowFlag(
-            Qt.WindowType.WindowStaysOnTopHint,
-            enabled
-        )
-
-        self.show()
-
-    def set_opacity(self, value):
-
-        self.setWindowOpacity(value / 100)
-
-        self.opacity_label.setText(
-            f"Window opacity {value}%"
-        )
-
-    # NAVIGATION
-
-    def show_page(self, index):
-
+    def switch_page(self, index):
         self.pages.setCurrentIndex(index)
-
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
 
-    # WINDOW DRAGGING
+    def load_catalog(self):
+        self.catalog_status.setText("Downloading the latest outfit list...")
+        self.worker = CatalogWorker(self)
+        self.worker.loaded.connect(self.catalog_loaded)
+        self.worker.failed.connect(self.catalog_failed)
+        self.worker.start()
 
-    def mousePressEvent(self, event):
+    def catalog_loaded(self, outfits):
+        self.catalog = outfits
+        self.filtered = outfits
+        self.catalog_status.setText(
+            f"{len(outfits):,} outfits available  •  Select an outfit to preview"
+        )
+        self.reset_grid()
 
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and event.position().y() < 42
-        ):
+    def catalog_failed(self, error):
+        self.catalog_status.setText(
+            "Could not load the outfit catalog. Check your internet connection."
+        )
 
-            self.drag_pos = (
-                event.globalPosition().toPoint()
-                - self.frameGeometry().topLeft()
+        retry = QPushButton("Retry catalog")
+        retry.setObjectName("primary")
+        retry.clicked.connect(self.retry_catalog)
+        self.grid_layout.addWidget(retry, 0, 0)
+
+    def retry_catalog(self):
+        self.clear_grid()
+        self.load_catalog()
+
+    def search_outfits(self, text):
+        query = text.strip().lower()
+
+        if not query:
+            self.filtered = self.catalog
+        else:
+            self.filtered = [
+                skin for skin in self.catalog
+                if query in skin["name"].lower()
+                or query in skin["rarity"].lower()
+            ]
+
+        self.reset_grid()
+        self.catalog_status.setText(
+            f"Showing {len(self.filtered):,} matching outfits"
+        )
+
+    def clear_grid(self):
+        while self.grid_layout.count():
+            item = self.grid_layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        self.cards = []
+        self.shown_count = 0
+
+    def reset_grid(self):
+        self.clear_grid()
+        self.add_next_batch()
+
+    def add_next_batch(self):
+        start = self.shown_count
+        end = min(start + self.batch_size, len(self.filtered))
+
+        for index in range(start, end):
+            skin = self.filtered[index]
+            card = SkinCard(skin)
+            card.clicked.connect(self.select_skin)
+
+            row = (index - start + start) // 5
+            column = index % 5
+
+            self.grid_layout.addWidget(card, row, column)
+            self.cards.append(card)
+
+            if skin["image"]:
+                self.load_card_image(skin["image"], card)
+
+        self.shown_count = end
+
+        if self.shown_count < len(self.filtered):
+            self.catalog_status.setText(
+                f"Showing {self.shown_count:,} of "
+                f"{len(self.filtered):,} outfits  •  Scroll for more"
+            )
+        else:
+            self.catalog_status.setText(
+                f"Showing all {len(self.filtered):,} matching outfits"
             )
 
-        super().mousePressEvent(event)
+    def check_load_more(self, value):
+        bar = self.scroll.verticalScrollBar()
+        if value >= bar.maximum() - 180:
+            if self.shown_count < len(self.filtered):
+                self.add_next_batch()
 
-    def mouseMoveEvent(self, event):
+    def load_card_image(self, url, card):
+        if url in self.image_cache:
+            card.set_image(self.image_cache[url])
+            return
 
-        if (
-            self.drag_pos
-            and event.buttons() & Qt.MouseButton.LeftButton
-        ):
+        request = QNetworkRequest(url)
+        request.setTransferTimeout(15000)
+        reply = self.network.get(request)
+        self.image_replies[reply] = (url, card)
+        reply.finished.connect(
+            lambda r=reply: self.finish_card_image(r)
+        )
 
-            self.move(
-                event.globalPosition().toPoint()
-                - self.drag_pos
+    def finish_card_image(self, reply):
+        info = self.image_replies.pop(reply, None)
+
+        if info:
+            url, card = info
+            pixmap = QPixmap()
+            pixmap.loadFromData(bytes(reply.readAll()))
+
+            if not pixmap.isNull():
+                self.image_cache[url] = pixmap
+                card.set_image(pixmap)
+
+        reply.deleteLater()
+
+    def select_skin(self, skin):
+        self.selected_skin = skin
+        self.detail_name.setText(skin["name"])
+        self.detail_rarity.setText(skin["rarity"].upper())
+
+        for card in self.cards:
+            card.set_selected(card.skin is skin)
+
+        self.preview_image.setText("Loading preview...")
+        self.preview_image.setPixmap(QPixmap())
+
+        url = skin.get("image", "")
+        if url:
+            if url in self.image_cache:
+                self.show_detail_image(self.image_cache[url])
+            else:
+                request = QNetworkRequest(url)
+                request.setTransferTimeout(15000)
+                reply = self.network.get(request)
+                reply.finished.connect(
+                    lambda r=reply: self.finish_detail_image(r)
+                )
+
+    def finish_detail_image(self, reply):
+        pixmap = QPixmap()
+        pixmap.loadFromData(bytes(reply.readAll()))
+
+        if not pixmap.isNull():
+            self.show_detail_image(pixmap)
+
+        reply.deleteLater()
+
+    def show_detail_image(self, pixmap):
+        scaled = pixmap.scaled(
+            220, 210,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+        self.preview_image.setPixmap(scaled)
+        self.preview_image.setText("")
+
+        effect = QGraphicsOpacityEffect(self.preview_image)
+        self.preview_image.setGraphicsEffect(effect)
+
+        animation = QPropertyAnimation(effect, b"opacity", self)
+        animation.setDuration(260)
+        animation.setStartValue(0.25)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.start()
+        self.preview_animation = animation
+
+    def swap_preview(self):
+        if not self.selected_skin:
+            self.progress_text.setText("Choose an outfit first.")
+            return
+
+        self.progress_text.setText(
+            "Preview swapped to " + self.selected_skin["name"] + "."
+        )
+
+    def start_fake_progress(self):
+        if not self.selected_skin:
+            self.progress_text.setText("Choose an outfit first.")
+            return
+
+        self.progress_value = 0
+        self.progress.setValue(0)
+        self.progress.show()
+        self.done_button.setEnabled(False)
+        self.progress_text.setText("Running visual preview...")
+
+        self.progress_timer = QTimer(self)
+        self.progress_timer.timeout.connect(self.update_fake_progress)
+        self.progress_timer.start(25)
+
+    def update_fake_progress(self):
+        self.progress_value = min(100, self.progress_value + 2)
+        self.progress.setValue(self.progress_value)
+
+        if self.progress_value >= 100:
+            self.progress_timer.stop()
+            self.done_button.setEnabled(True)
+            self.progress_text.setText(
+                "Preview complete! Nothing was changed in Fortnite."
             )
 
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-
-        self.drag_pos = None
-        super().mouseReleaseEvent(event)
+    def toggle_always_on_top(self):
+        enabled = not bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
+        self.show()
 
 
 if __name__ == "__main__":
-
     app = QApplication(sys.argv)
-
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
 
