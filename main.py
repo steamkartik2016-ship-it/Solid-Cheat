@@ -1,33 +1,50 @@
 
 import sys
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QThread, Signal, QUrl, QPropertyAnimation
+from PySide6.QtGui import QPixmap
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame, QLabel,
     QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
     QStackedWidget, QLineEdit, QScrollArea, QProgressBar,
-    QSlider, QCheckBox, QComboBox
+    QSlider, QCheckBox, QComboBox, QGraphicsOpacityEffect
 )
 
 APP_NAME = "NOVA"
 
-SKINS = [
-    ("Peely", "🍌", "Legendary"),
-    ("Midas", "👑", "Legendary"),
-    ("Drift", "🦊", "Epic"),
-    ("Raven", "🐦‍⬛", "Epic"),
-    ("Cuddle Team Leader", "🐻", "Epic"),
-    ("Fishstick", "🐟", "Rare"),
-    ("Aura", "✨", "Uncommon"),
-    ("Lynx", "🐈", "Legendary"),
-    ("Meowscles", "🐱", "Epic"),
-    ("Jonesy", "🧑", "Uncommon"),
-    ("Skull Trooper", "💀", "Epic"),
-    ("Ruby", "💎", "Rare"),
-    ("Omega", "🤖", "Legendary"),
-    ("Kit", "🐾", "Epic"),
-    ("Ragnarok", "❄️", "Legendary"),
-    ("Dynamo", "🥊", "Rare"),
-]
+CATALOG_URL = "https://fortnite-api.com/v2/cosmetics/br?language=en"
+
+
+class CatalogWorker(QThread):
+    loaded = Signal(list)
+    failed = Signal(str)
+
+    def run(self):
+        try:
+            import json
+            from urllib.request import Request, urlopen
+            request = Request(
+                CATALOG_URL,
+                headers={"User-Agent": "NOVA-Visual-Catalog/1.0"}
+            )
+            with urlopen(request, timeout=25) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            items = payload.get("data", [])
+            outfits = []
+            for item in items:
+                item_type = (item.get("type") or {}).get("value", "")
+                name = item.get("name") or ""
+                if item_type.lower() != "outfit" or not name:
+                    continue
+                rarity = (item.get("rarity") or {}).get("value", "Unknown")
+                images = item.get("images") or {}
+                icon = images.get("icon") or images.get("smallIcon") or ""
+                outfits.append({"name": name, "rarity": rarity, "icon": icon})
+            outfits.sort(key=lambda x: x["name"].casefold())
+            self.loaded.emit(outfits)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
 
 STYLE = """
 QMainWindow, QWidget#root {
@@ -49,6 +66,7 @@ QFrame#panel {
 }
 
 QLabel { color: #f1f2fa; }
+
 QLabel#muted { color: #929bb5; }
 
 QLabel#brand {
@@ -149,40 +167,49 @@ QScrollArea {
 
 class SkinCard(QFrame):
 
-    def __init__(self, name, emoji, rarity, clicked):
+    def __init__(self, name, rarity, icon_url, clicked):
         super().__init__()
-
         self.setObjectName("panel")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name = name
+        self.icon_url = icon_url
         self.clicked = clicked
-        self.setMinimumSize(145, 155)
+        self.icon_loaded = False
+        self.setMinimumSize(145, 165)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(5)
 
-        art = QLabel(emoji)
-        art.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        art.setStyleSheet("""
-            font-size: 44px;
-            background: #26213e;
-            border-radius: 12px;
-            padding: 12px;
-        """)
+        self.art = QLabel("NOVA")
+        self.art.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.art.setMinimumHeight(105)
+        self.art.setStyleSheet("font-size:22px; font-weight:800; color:#bda4ff; background:#26213e; border-radius:12px; padding:8px;")
+        self.art.setScaledContents(False)
 
         title = QLabel(name)
         title.setStyleSheet("font-weight:700;")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setWordWrap(True)
 
-        tag = QLabel(rarity.upper())
+        tag = QLabel(str(rarity).upper())
         tag.setObjectName("muted")
         tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tag.setStyleSheet("font-size:9px; letter-spacing:1px;")
 
-        layout.addWidget(art)
+        layout.addWidget(self.art, 1)
         layout.addWidget(title)
         layout.addWidget(tag)
+
+    def set_icon(self, data):
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data):
+            self.art.setText("")
+            self.art.setPixmap(pixmap.scaled(125, 105, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        self.icon_loaded = True
+
+    def set_selected(self, selected):
+        self.setStyleSheet("QFrame#panel { border: 2px solid #a98bff; background:#201b35; border-radius:16px; }" if selected else "")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -232,6 +259,10 @@ class MainWindow(QMainWindow):
         self.swap_skin = "Midas"
         self.progress_value = 0
         self.drag_pos = None
+        self.catalog = []
+        self.skin_cards = []
+        self.icon_replies = {}
+        self.network = QNetworkAccessManager(self)
 
         root = QWidget()
         root.setObjectName("root")
@@ -293,7 +324,6 @@ class MainWindow(QMainWindow):
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side.addWidget(version)
 
-        # FIX: Add the sidebar widget, not its layout.
         outer.addWidget(sidebar)
 
         self.pages = QStackedWidget()
@@ -378,10 +408,13 @@ class MainWindow(QMainWindow):
 
         sl.addLayout(left, 1)
 
+        self.swap_button = QPushButton("Swap")
+        self.swap_button.clicked.connect(self.apply_swap_preview)
+        sl.addWidget(self.swap_button)
+
         self.done_button = QPushButton("Done  →")
         self.done_button.setObjectName("primary")
         self.done_button.clicked.connect(self.start_progress)
-
         sl.addWidget(self.done_button)
         layout.addWidget(swap)
 
@@ -417,45 +450,72 @@ class MainWindow(QMainWindow):
 
         self.skin_scroll.setWidget(self.skin_content)
         layout.addWidget(self.skin_scroll, 1)
-
-        self.populate_skins()
+        self.skin_scroll.verticalScrollBar().valueChanged.connect(self.load_visible_icons)
+        self.catalog_status = QLabel("Loading outfit catalog...")
+        self.catalog_status.setObjectName("muted")
+        layout.insertWidget(1, self.catalog_status)
+        self.load_catalog()
 
         return page
 
-    def populate_skins(self):
+    def load_catalog(self):
+        self.catalog_status.setText("Downloading the latest outfit list...")
+        self.catalog_worker = CatalogWorker(self)
+        self.catalog_worker.loaded.connect(self.catalog_loaded)
+        self.catalog_worker.failed.connect(self.catalog_failed)
+        self.catalog_worker.start()
 
+    def catalog_loaded(self, outfits):
+        self.catalog = outfits
+        self.catalog_status.setText(f"Loaded {len(outfits):,} outfits • icons load as you scroll")
+        self.populate_skins()
+
+    def catalog_failed(self, error):
+        self.catalog_status.setText("Could not load online catalog. Check your internet and press Reload.")
+        self.reload_button = QPushButton("Reload catalog")
+        self.reload_button.clicked.connect(self.load_catalog)
+        self.catalog_status.parentWidget().layout().insertWidget(2, self.reload_button)
+
+    def populate_skins(self):
         while self.skin_grid.count():
             item = self.skin_grid.takeAt(0)
-
             if item.widget():
                 item.widget().deleteLater()
+        self.skin_cards = []
+        query = self.search.text().strip().casefold()
+        visible = [item for item in self.catalog if query in item["name"].casefold()]
+        for i, item in enumerate(visible):
+            card = SkinCard(item["name"], item["rarity"], item["icon"], self.choose_skin)
+            card.set_selected(item["name"] == self.swap_skin)
+            self.skin_grid.addWidget(card, i // 4, i % 4)
+            self.skin_cards.append(card)
+        self.skin_grid.setRowStretch((len(visible) + 3) // 4, 1)
+        self.catalog_status.setText(f"Showing {len(visible):,} of {len(self.catalog):,} outfits • click a card to select")
+        self.load_visible_icons()
 
-        query = self.search.text().lower()
+    def load_visible_icons(self, *_):
+        if not self.skin_cards:
+            return
+        bar = self.skin_scroll.verticalScrollBar()
+        row_height = 185
+        first_row = max(0, bar.value() // row_height - 1)
+        visible_rows = max(4, self.skin_scroll.viewport().height() // row_height + 3)
+        start = first_row * 4
+        end = min(len(self.skin_cards), (first_row + visible_rows) * 4)
+        for card in self.skin_cards[start:end]:
+            if card.icon_loaded or not card.icon_url:
+                continue
+            card.icon_loaded = True
+            request = QNetworkRequest(QUrl(card.icon_url))
+            reply = self.network.get(request)
+            self.icon_replies[reply] = card
+            reply.finished.connect(lambda r=reply: self.icon_finished(r))
 
-        visible = [
-            skin for skin in SKINS
-            if query in skin[0].lower()
-        ]
-
-        for i, (name, emoji, rarity) in enumerate(visible):
-
-            card = SkinCard(
-                name,
-                emoji,
-                rarity,
-                self.choose_skin
-            )
-
-            self.skin_grid.addWidget(
-                card,
-                i // 4,
-                i % 4
-            )
-
-        self.skin_grid.setRowStretch(
-            (len(visible) + 3) // 4,
-            1
-        )
+    def icon_finished(self, reply):
+        card = self.icon_replies.pop(reply, None)
+        if card is not None and reply.error() == QNetworkReply.NetworkError.NoError:
+            card.set_icon(bytes(reply.readAll()))
+        reply.deleteLater()
 
     def choose_skin(self, name):
 
@@ -463,14 +523,28 @@ class MainWindow(QMainWindow):
             return
 
         self.swap_skin = name
-
-        self.swap_label.setText(
-            f"{self.selected_skin}  →  {self.swap_skin}"
-        )
+        for card in self.skin_cards:
+            card.set_selected(card.name == name)
+        self.swap_label.setText(f"{self.selected_skin}  →  {self.swap_skin}")
 
         self.swap_hint.setText(
             f"Preview selected: {name}"
         )
+
+    def apply_swap_preview(self):
+        if not self.swap_skin:
+            return
+        self.selected_skin = self.swap_skin
+        self.swap_label.setText(f"Preview: {self.selected_skin}")
+        self.swap_hint.setText("Swap preview updated — this is only a visual demo.")
+        effect = QGraphicsOpacityEffect(self.swap_label)
+        self.swap_label.setGraphicsEffect(effect)
+        animation = QPropertyAnimation(effect, b"opacity", self)
+        animation.setDuration(420)
+        animation.setStartValue(0.25)
+        animation.setEndValue(1.0)
+        animation.start()
+        self.swap_animation = animation
 
     def start_progress(self):
 
@@ -505,10 +579,7 @@ class MainWindow(QMainWindow):
 
             self.timer.stop()
 
-            self.progress_title.setText(
-                "Preview complete"
-            )
-
+            self.progress_title.setText("Done! Visual demo complete — nothing was changed in Fortnite.")
             self.done_button.setEnabled(True)
 
     # FEATURES
@@ -670,6 +741,7 @@ class MainWindow(QMainWindow):
         al = QVBoxLayout(appearance)
 
         al.addWidget(QLabel("APPEARANCE"))
+
         al.addWidget(QLabel("Accent preset"))
 
         self.accent = QComboBox()
@@ -696,8 +768,9 @@ class MainWindow(QMainWindow):
         ab.addWidget(QLabel("ABOUT NOVA"))
 
         description = QLabel(
-            "NOVA is a standalone visual showcase. "
-            "It does not connect to Fortnite or modify game files."
+            "NOVA is a standalone visual showcase with a live outfit catalog. "
+            "Selecting, swapping and completing the 1–100% bar are simulated only. "
+            "It does not connect to Fortnite, unlock cosmetics, or modify game files."
         )
 
         description.setObjectName("muted")
@@ -767,6 +840,10 @@ class MainWindow(QMainWindow):
     def mouseReleaseEvent(self, event):
 
         self.drag_pos = None
+        self.catalog = []
+        self.skin_cards = []
+        self.icon_replies = {}
+        self.network = QNetworkAccessManager(self)
         super().mouseReleaseEvent(event)
 
 
